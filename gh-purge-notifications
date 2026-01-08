@@ -1,35 +1,120 @@
 #!/usr/bin/env bash
+
+# gh extension to mark all notifications as done (optionally filtered by repository)
+
 set -e
 
-echo "Hello gh-purge-notifications!"
+REPO_NAME=""
+DRY_RUN=false
 
-# Snippets to help get started:
+# Parse command line arguments
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --repo=*)
+            REPO_NAME="${1#*=}"
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: gh purge-notifications [--dry-run] [--repo=owner/repo]"
+            echo ""
+            echo "Mark GitHub notifications as done"
+            echo ""
+            echo "Options:"
+            echo "  --dry-run           Show what would be deleted without actually deleting"
+            echo "  --repo=OWNER/REPO   Only process notifications from a specific repository"
+            echo "  -h, --help          Show this help message"
+            echo ""
+            echo "Examples:"
+            echo "  gh purge-notifications"
+            echo "  gh purge-notifications --repo=owner/repo"
+            echo "  gh purge-notifications --dry-run"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            echo "Usage: gh purge-notifications [--dry-run] [--repo=owner/repo]"
+            echo "Run 'gh purge-notifications --help' for more information"
+            exit 1
+            ;;
+    esac
+done
 
-# Determine if an executable is in the PATH
-# if ! type -p ruby >/dev/null; then
-#   echo "Ruby not found on the system" >&2
-#   exit 1
-# fi
+if [ "$DRY_RUN" = true ]; then
+    echo "🔍 DRY RUN MODE - No notifications will be marked as done"
+fi
 
-# Pass arguments through to another command
-# gh issue list "$@" -R cli/cli
+echo "Fetching notifications..."
 
-# Using the gh api command to retrieve and format information
-# QUERY='
-#   query($endCursor: String) {
-#     viewer {
-#       repositories(first: 100, after: $endCursor) {
-#         nodes {
-#           nameWithOwner
-#           stargazerCount
-#         }
-#       }
-#     }
-#   }
-# '
-# TEMPLATE='
-#   {{- range $repo := .data.viewer.repositories.nodes -}}
-#     {{- printf "name: %s - stargazers: %v\n" $repo.nameWithOwner $repo.stargazerCount -}}
-#   {{- end -}}
-# '
-# exec gh api graphql -f query="${QUERY}" --paginate --template="${TEMPLATE}"
+# Get active notifications (not marked as done)
+# Note: Using default parameters (no all= parameter) to fetch notifications
+notifications=$(gh api notifications --paginate)
+
+# Check if jq is available
+if ! command -v jq &> /dev/null; then
+    echo "Error: jq is required but not installed. Please install jq first."
+    exit 1
+fi
+
+# Parse notifications and filter by repo if specified
+# Extract ID, title, and repository name in tab-separated format
+if [ -z "$REPO_NAME" ]; then
+    notification_data=$(echo "$notifications" | jq -r '.[] | [.id, .subject.title, .repository.full_name] | @tsv')
+    filter_msg="all repositories"
+else
+    notification_data=$(echo "$notifications" | jq -r ".[] | select(.repository.full_name == \"$REPO_NAME\") | [.id, .subject.title, .repository.full_name] | @tsv")
+    filter_msg="$REPO_NAME"
+fi
+
+if [ -z "$notification_data" ]; then
+    echo "No notifications found for $filter_msg"
+    exit 0
+fi
+
+# Count notifications
+count=$(echo "$notification_data" | wc -l | tr -d ' ')
+echo "Found $count notification(s) for $filter_msg"
+echo ""
+
+# Show what will be deleted
+echo "The following notifications will be marked as done:"
+echo "─────────────────────────────────────────────────────"
+while IFS=$'\t' read -r thread_id title repo; do
+    echo "  [$repo] $title"
+done <<< "$notification_data"
+echo "─────────────────────────────────────────────────────"
+echo ""
+
+# Ask for confirmation (skip in dry-run mode)
+if [ "$DRY_RUN" = false ]; then
+    read -p "Do you want to proceed? (y/N): " -n 1 -r
+    echo ""
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        echo "Cancelled."
+        exit 0
+    fi
+    echo ""
+fi
+
+# Mark each notification as done
+while IFS=$'\t' read -r thread_id title repo; do
+    if [ "$DRY_RUN" = true ]; then
+        echo "Would mark as done: [$repo] $title"
+    else
+        if gh api -X DELETE "notifications/threads/$thread_id" >/dev/null 2>&1; then
+            echo "✓ [$repo] $title"
+        else
+            echo "✗ Failed: [$repo] $title (thread_id: $thread_id)"
+        fi
+    fi
+done <<< "$notification_data"
+
+echo ""
+if [ "$DRY_RUN" = true ]; then
+    echo "🔍 DRY RUN complete - $count notification(s) would be marked as done"
+else
+    echo "✅ All notifications for $filter_msg have been marked as done!"
+fi
