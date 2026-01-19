@@ -10,36 +10,36 @@ DRY_RUN=false
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --dry-run)
-            DRY_RUN=true
-            shift
-            ;;
-        --repo=*)
-            REPO_NAME="${1#*=}"
-            shift
-            ;;
-        -h|--help)
-            echo "Usage: gh purge-notifications [--dry-run] [--repo=owner/repo]"
-            echo ""
-            echo "Mark GitHub notifications as done"
-            echo ""
-            echo "Options:"
-            echo "  --dry-run           Show what would be deleted without actually deleting"
-            echo "  --repo=OWNER/REPO   Only process notifications from a specific repository"
-            echo "  -h, --help          Show this help message"
-            echo ""
-            echo "Examples:"
-            echo "  gh purge-notifications"
-            echo "  gh purge-notifications --repo=owner/repo"
-            echo "  gh purge-notifications --dry-run"
-            exit 0
-            ;;
-        *)
-            echo "Unknown option: $1"
-            echo "Usage: gh purge-notifications [--dry-run] [--repo=owner/repo]"
-            echo "Run 'gh purge-notifications --help' for more information"
-            exit 1
-            ;;
+    --dry-run)
+        DRY_RUN=true
+        shift
+        ;;
+    --repo=*)
+        REPO_NAME="${1#*=}"
+        shift
+        ;;
+    -h | --help)
+        echo "Usage: gh purge-notifications [--dry-run] [--repo=owner/repo]"
+        echo ""
+        echo "Mark GitHub notifications as done"
+        echo ""
+        echo "Options:"
+        echo "  --dry-run           Show what would be deleted without actually deleting"
+        echo "  --repo=OWNER/REPO   Only process notifications from a specific repository"
+        echo "  -h, --help          Show this help message"
+        echo ""
+        echo "Examples:"
+        echo "  gh purge-notifications"
+        echo "  gh purge-notifications --repo=owner/repo"
+        echo "  gh purge-notifications --dry-run"
+        exit 0
+        ;;
+    *)
+        echo "Unknown option: $1"
+        echo "Usage: gh purge-notifications [--dry-run] [--repo=owner/repo]"
+        echo "Run 'gh purge-notifications --help' for more information"
+        exit 1
+        ;;
     esac
 done
 
@@ -51,10 +51,10 @@ echo "Fetching notifications..."
 
 # Get active notifications (not marked as done)
 # Note: Using default parameters (no all= parameter) to fetch notifications
-notifications=$(gh api notifications --paginate)
+notifications=$(gh api notifications?all=true --paginate)
 
 # Check if jq is available
-if ! command -v jq &> /dev/null; then
+if ! command -v jq &>/dev/null; then
     echo "Error: jq is required but not installed. Please install jq first."
     exit 1
 fi
@@ -84,7 +84,7 @@ echo "The following notifications will be marked as done:"
 echo "─────────────────────────────────────────────────────"
 while IFS=$'\t' read -r thread_id title repo; do
     echo "  [$repo] $title"
-done <<< "$notification_data"
+done <<<"$notification_data"
 echo "─────────────────────────────────────────────────────"
 echo ""
 
@@ -110,7 +110,7 @@ while IFS=$'\t' read -r thread_id title repo; do
             echo "✗ Failed: [$repo] $title (thread_id: $thread_id)"
         fi
     fi
-done <<< "$notification_data"
+done <<<"$notification_data"
 
 echo ""
 if [ "$DRY_RUN" = true ]; then
