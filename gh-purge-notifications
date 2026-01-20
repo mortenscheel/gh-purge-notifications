@@ -51,7 +51,7 @@ echo "Fetching notifications..."
 
 # Get active notifications (not marked as done)
 # Note: Using default parameters (no all= parameter) to fetch notifications
-notifications=$(gh api notifications -X GET all=true --paginate)
+notifications=$(gh api notifications -X GET -f all=true --paginate)
 
 # Check if jq is available
 if ! command -v jq &>/dev/null; then
